@@ -19,28 +19,29 @@ export function CorsError() {
   };
 
   return (
-    <div className="flex flex-col items-center justify-center text-center">
-      <p className="text-destructive font-medium text-lg">
+    <div className="flex flex-col items-center justify-center gap-4 py-4 text-center">
+      <p className="text-destructive font-medium text-base">
         You're probably logged out of MMS.
       </p>
       <div className="flex gap-2">
-        <Button>
-          <a
-            href="https://mms.st-andrews.ac.uk/mms/"
-            target="_blank"
-            rel="noreferrer"
-            className="text-white!"
-          >
-            Log in to MMS
-          </a>
+        <Button
+          nativeButton={false}
+          render={
+            <a
+              href="https://mms.st-andrews.ac.uk/mms/"
+              target="_blank"
+              rel="noreferrer"
+            />
+          }
+        >
+          Log in to MMS
         </Button>
         <Button
           onClick={handleRetry}
-          className="text-white!"
           disabled={isLoading}
         >
           <RotateCcw
-            className={`mr-2 h-4 w-4 ${isLoading ? "animate-spin-ccw" : ""}`}
+            className={`mr-1.5 h-4 w-4 ${isLoading ? "animate-spin-ccw" : ""}`}
           />
           {isLoading ? "Retrying..." : "Retry"}
         </Button>

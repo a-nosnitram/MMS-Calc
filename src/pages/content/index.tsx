@@ -12,33 +12,48 @@ import { scrapeOverallModuleGrades } from "@src/scripts/scrape_module_grades";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { runtime, storage } from "webextension-polyfill";
-import "./style.css";
+import rawContentCss from "./style.css?inline";
 
-function ContentApp() {
+/**
+ * Tailwind v4 emits `@property` rules (which browsers ignore inside Shadow DOM)
+ * plus a `@layer properties` fallback guarded by `@supports` for older engines.
+ * Unwrapping `@supports` inside `@layer properties` guarantees all `--tw-*`
+ * custom property defaults apply inside the shadow tree without touching the host page.
+ */
+function prepareShadowCss(css: string): string {
+  return css.replace(
+    /@layer properties\{@supports[^{]+\{(\*,:before,:after,::backdrop\{[^}]+\})\}\}/,
+    "@layer properties{$1}",
+  );
+}
+
+interface ContentAppProps {
+  portalContainer: HTMLElement;
+}
+
+function ContentApp({ portalContainer }: ContentAppProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [authError, setAuthError] = useState(false);
 
   useEffect(() => {
     const checkAuth = async () => {
       const result = await storage.local.get("authError");
-      setAuthError(!!result.authError);
+      setAuthError(Boolean(result.authError));
     };
 
     if (isOpen) {
       checkAuth();
     }
 
-    const listener = (changes: any) => {
+    const listener = (changes: Record<string, { newValue?: unknown }>) => {
       if (changes.authError) {
-        setAuthError(!!changes.authError.newValue);
+        setAuthError(Boolean(changes.authError.newValue));
       }
     };
 
     storage.onChanged.addListener(listener);
     return () => storage.onChanged.removeListener(listener);
   }, [isOpen]);
-
-  console.log(authError);
 
   useEffect(() => {
     const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -73,74 +88,126 @@ function ContentApp() {
     if (!isMySaint) {
       return;
     }
-    // Listen for the message from Popup.tsx
-    const messageListener = (request: any) => {
-      if (request.action === "TOGGLE_STA_CALCULATOR") {
-        setIsOpen(true);
+
+    const messageListener = (request: unknown) => {
+      if (
+        typeof request === "object" &&
+        request !== null &&
+        "action" in request &&
+        (request as { action?: string }).action === "TOGGLE_STA_CALCULATOR"
+      ) {
+        setIsOpen((prev) => !prev);
       }
     };
 
     runtime.onMessage.addListener(messageListener);
 
-    let observer: MutationObserver | null = null;
+    let lastLinksKey = "";
+    let lastOverallKey = "";
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const scrapeAndStoreOverallGrades = () => {
       const overallGrades = scrapeOverallModuleGrades(document);
-      if (overallGrades.length > 0) {
-        console.log("Overall module grades:", overallGrades);
+      const nextKey = JSON.stringify(overallGrades);
+      if (nextKey === lastOverallKey) {
+        return;
       }
-      storage.local.set({ overallModuleGrades: overallGrades });
+      lastOverallKey = nextKey;
+      if (overallGrades.length > 0) {
+        storage.local.set({ overallModuleGrades: overallGrades });
+      }
     };
 
     const scrapeAndSend = () => {
       const links = scrapeCourseworkLinksFromMySaint(document);
-      runtime.sendMessage({ type: "SCRAPE_CW_GRADES", links });
+      const nextKey = JSON.stringify(links);
+      if (nextKey === lastLinksKey || links.length === 0) {
+        return;
+      }
+      lastLinksKey = nextKey;
+      runtime.sendMessage({ type: "SCRAPE_CW_GRADES", links }).catch((err) => {
+        console.warn("Failed to send SCRAPE_CW_GRADES:", err);
+      });
     };
 
     scrapeAndStoreOverallGrades();
-
     scrapeAndSend();
-    observer = new MutationObserver(() => {
-      scrapeAndSend();
-      scrapeAndStoreOverallGrades();
+
+    const observer = new MutationObserver((mutations) => {
+      const isOnlyShadowHost = mutations.every(
+        (m) =>
+          m.target instanceof HTMLElement &&
+          m.target.id === "sta-calculator-extension-root",
+      );
+      if (isOnlyShadowHost) {
+        return;
+      }
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+      }
+      debounceTimer = setTimeout(() => {
+        scrapeAndSend();
+        scrapeAndStoreOverallGrades();
+      }, 350);
     });
+
     observer.observe(document.body, { childList: true, subtree: true });
 
-    // Cleanup listener on unmount
     return () => {
       runtime.onMessage.removeListener(messageListener);
-      observer?.disconnect();
+      observer.disconnect();
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+      }
     };
   }, []);
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogContent className="sm:max-w-xl bg-background/80 backdrop-blur-xl border-border/50">
+      <DialogContent
+        portalContainer={portalContainer}
+        className="w-[min(92vw,860px)]! max-w-[min(92vw,860px)]! p-7! rounded-2xl! text-foreground"
+      >
         <div className="sta-extension-wrapper">
-          <DialogHeader>
-            <DialogTitle className="font-normal">
+          <DialogHeader className="mb-4">
+            <DialogTitle className="font-normal text-2xl tracking-tight text-foreground">
               <span className="font-semibold">MMS</span>
               <span className="font-normal">Calc</span>
             </DialogTitle>
           </DialogHeader>
           {authError ? <CorsError /> : <GradesTable />}
         </div>
-      </DialogContent>{" "}
+      </DialogContent>
     </Dialog>
   );
 }
 
 // -----------------------------------------
-// Mount React to the Host Webpage
+// Mount React inside an isolated Shadow DOM
 // -----------------------------------------
 const init = () => {
-  const rootContainer = document.createElement("div");
-  rootContainer.id = "sta-calculator-extension-root";
-  document.body.appendChild(rootContainer);
+  const existing = document.getElementById("sta-calculator-extension-root");
+  if (existing) {
+    return;
+  }
 
-  const root = createRoot(rootContainer);
-  root.render(<ContentApp />);
+  const host = document.createElement("div");
+  host.id = "sta-calculator-extension-root";
+  document.body.appendChild(host);
+
+  const shadowRoot = host.attachShadow({ mode: "open" });
+
+  const styleEl = document.createElement("style");
+  styleEl.textContent = prepareShadowCss(rawContentCss);
+  shadowRoot.appendChild(styleEl);
+
+  const appContainer = document.createElement("div");
+  const portalContainer = document.createElement("div");
+  shadowRoot.appendChild(appContainer);
+  shadowRoot.appendChild(portalContainer);
+
+  const root = createRoot(appContainer);
+  root.render(<ContentApp portalContainer={portalContainer} />);
 };
 
 init();
-<ContentApp />;

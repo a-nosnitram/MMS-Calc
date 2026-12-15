@@ -2,6 +2,23 @@
 @import "tw-animate-css";
 
 @theme {
+  --spacing: 4px;
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 15px;
+  --text-sm--line-height: 22px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 19px;
+  --text-lg--line-height: 26px;
+  --text-xl: 22px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 25px;
+  --text-2xl--line-height: 32px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
   --animate-spin-ccw: spin-ccw 1s linear infinite;
 
   @keyframes spin-ccw {
@@ -14,159 +31,96 @@
   }
 }
 
-/* 1. Define Variables */
-#sta-calculator-extension-root,
-[data-radix-portal] {
-  --background: 0 0% 100%;
-  --foreground: 240 10% 3.9%;
-  --card: 0 0% 100%;
-  --card-foreground: 240 10% 3.9%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 240 10% 3.9%;
-  --primary: 240 5.9% 10%;
-  --primary-foreground: 0 0% 98%;
-  --secondary: 240 4.8% 95.9%;
-  --secondary-foreground: 240 5.9% 10%;
-  --muted: 240 4.8% 95.9%;
-  --muted-foreground: 240 3.8% 46.1%;
-  --accent: 240 4.8% 95.9%;
-  --accent-foreground: 240 5.9% 10%;
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 0 0% 98%;
-  --border: 240 5.9% 90%;
-  --input: 240 5.9% 90%;
-  --ring: 240 10% 3.9%;
-  --radius: 0.5rem;
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
 }
 
-/* 2. Layout & Table Fixes (Ensures the line spans 100%) */
-.sta-extension-wrapper table {
-  width: 100% !important;
-  display: table !important;
-  border-collapse: collapse !important;
-  margin-top: 1rem !important;
+:host {
+  all: initial;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #111827;
+
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.16 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.16 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.16 0 0);
+  --primary: oklch(0.14 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.95 0 0);
+  --secondary-foreground: oklch(0.16 0 0);
+  --muted: oklch(0.95 0 0);
+  --muted-foreground: oklch(0.45 0 0);
+  --accent: oklch(0.94 0 0);
+  --accent-foreground: oklch(0.16 0 0);
+  --destructive: oklch(0.55 0.22 27);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0 0 0 / 12%);
+  --input: oklch(0 0 0 / 18%);
+  --ring: oklch(0.35 0 0);
+  --radius: 10px;
 }
 
 .sta-extension-wrapper table.sta-grades-table {
-  margin-top: 0 !important;
-  table-layout: fixed !important;
-}
-
-.sta-extension-wrapper .sta-grades-header {
-  display: grid;
-  grid-template-columns: 6rem 5rem 5rem 5rem minmax(7rem, 1fr);
-  align-items: center;
-  height: 2.5rem;
-  padding: 0 0.5rem;
-  color: hsl(var(--muted-foreground)) !important;
-  font-weight: 500 !important;
-  background: hsl(var(--background) / 0.74) !important;
-  backdrop-filter: saturate(150%) blur(14px) !important;
-  -webkit-backdrop-filter: saturate(150%) blur(14px) !important;
-  border: none !important;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
 
 .sta-extension-wrapper .sta-grades-scroll-shell {
   position: relative;
   overflow: hidden;
-  border-radius: var(--radius);
 }
 
 .sta-extension-wrapper .sta-grades-scroll {
+  scrollbar-width: thin;
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    black 20px,
-    black calc(100% - 20px),
+    black 10px,
+    black calc(100% - 14px),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    black 20px,
-    black calc(100% - 20px),
+    black 10px,
+    black calc(100% - 14px),
     transparent 100%
   );
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
 }
 
-.sta-extension-wrapper tr {
-  display: table-row !important;
-  border-bottom: 1px solid hsl(var(--border)) !important;
+[data-slot="dialog-overlay"] {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(0, 0, 0, 0.34);
 }
 
-.sta-extension-wrapper th {
-  color: hsl(var(--muted-foreground)) !important;
-  font-weight: 500 !important;
-  text-align: left !important;
-  padding: 0.5rem !important;
-  background: transparent !important;
-}
-
-.sta-extension-wrapper td {
-  padding: 0.5rem !important;
-}
-
-/* 3. The Button Fix - Force the primary background */
-.sta-extension-wrapper button {
-  all: revert; /* Kill all MySaint inherited button styles */
-  appearance: none;
-  background-color: hsl(0 0% 0%) !important;
-  color: hsl(var(--primary-foreground)) !important;
-  padding: 0.5rem 1rem !important;
-  font-weight: 500 !important;
-  border: none !important;
-  cursor: pointer !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  transition: opacity 0.2s !important;
-}
-
-.sta-extension-wrapper button:hover {
-  opacity: 0.9 !important;
-}
-
-/* 4. Input Styling */
-.sta-extension-wrapper input {
-  background-color: hsl(var(--background)) !important;
-  border: 1px solid hsl(var(--input)) !important;
-  border-radius: var(--radius) !important;
-  color: hsl(var(--foreground)) !important;
-  padding: 0.25rem 0.5rem !important;
-  width: 100% !important;
-}
-
-/* 5. Cleanup invisible text */
-.sta-extension-wrapper h2,
-.sta-extension-wrapper p {
-  color: hsl(var(--foreground)) !important;
-}
-
-/* 6. Dialog Backdrop (The background blur) */
-[data-radix-portal] > div[style*="fixed"] {
-  backdrop-filter: blur(
-    8px
-  ) !important; /* Adjust this for more/less background blur */
-  background-color: rgba(0, 0, 0, 0.4) !important; /* Dims the background */
-}
-
-/* 7. Dialog Content (The frosted glass effect) */
-[data-radix-portal] [role="dialog"] {
-  background-color: hsla(
-    var(--background) / 0.85
-  ) !important; /* Translucent background */
-  backdrop-filter: blur(
-    16px
-  ) !important; /* Blurs what is directly behind the modal */
-  border: 1px solid hsla(var(--border) / 0.5) !important;
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37) !important;
-}
-
-/* Ensure the wrapper doesn't have a solid background that hides the blur */
-.sta-extension-wrapper {
-  background: transparent !important;
+[data-slot="dialog-content"] {
+  background-color: rgba(245, 246, 248, 0.74);
+  backdrop-filter: saturate(170%) blur(22px);
+  -webkit-backdrop-filter: saturate(170%) blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 20px 56px -12px rgba(0, 0, 0, 0.32);
 }
