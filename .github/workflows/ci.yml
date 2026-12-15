@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bunx tsc --noEmit
+
+      - name: Run unit test
+        run: bun run test:scrape-cw
+
+      - name: Build Chrome & Firefox bundles
+        run: |
+          bun run build:chrome
+          bun run build:firefox
+
+      - name: Lint Firefox bundle
+        run: bunx web-ext lint --source-dir=dist_firefox
+
+      - name: Package zip artifacts
+        run: |
+          mkdir -p artifacts
+          (cd dist_chrome && zip -r ../artifacts/mms-calc-chrome.zip .)
+          (cd dist_firefox && zip -r ../artifacts/mms-calc-firefox.zip .)
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: extension-builds
+          path: artifacts/*.zip
+          retention-days: 14

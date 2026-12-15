@@ -1,0 +1,152 @@
+name: Release & Deploy
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      deploy_chrome:
+        description: "Upload & publish to Chrome Web Store"
+        type: boolean
+        default: true
+      deploy_firefox:
+        description: "Sign & submit to Firefox Add-ons (AMO)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match package.json ($PKG_VERSION)"
+            exit 1
+          fi
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck & test
+        run: |
+          bunx tsc --noEmit
+          bun run test:scrape-cw
+
+      - name: Build Chrome & Firefox bundles
+        run: |
+          bun run build:chrome
+          bun run build:firefox
+
+      - name: Lint Firefox bundle
+        run: bunx web-ext lint --source-dir=dist_firefox
+
+      - name: Package store zips and source archive
+        run: |
+          mkdir -p release-artifacts
+          (cd dist_chrome && zip -r ../release-artifacts/mms-calc-chrome.zip .)
+          (cd dist_firefox && zip -r ../release-artifacts/mms-calc-firefox.zip .)
+          git archive --format=zip --output=release-artifacts/mms-calc-source.zip HEAD
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts/*.zip
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-artifacts/mms-calc-chrome.zip
+            release-artifacts/mms-calc-firefox.zip
+            release-artifacts/mms-calc-source.zip
+
+  deploy-chrome:
+    needs: build
+    if: github.event_name == 'push' || inputs.deploy_chrome
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Chrome build
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Upload & publish to Chrome Web Store
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+        run: |
+          if [ -z "$CHROME_CLIENT_ID" ] || [ -z "$CHROME_CLIENT_SECRET" ] || [ -z "$CHROME_REFRESH_TOKEN" ]; then
+            echo "::notice::Skipping Chrome Web Store deploy — add CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN (and optional CHROME_EXTENSION_ID) repository secrets to enable."
+            exit 0
+          fi
+          bun .github/scripts/deploy-cws.ts release-artifacts/mms-calc-chrome.zip
+
+  deploy-firefox:
+    needs: build
+    if: github.event_name == 'push' || inputs.deploy_firefox
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Firefox & source artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Sign & submit to Firefox Add-ons (AMO)
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "::notice::Skipping Firefox AMO deploy — add AMO_JWT_ISSUER and AMO_JWT_SECRET repository secrets to enable."
+            exit 0
+          fi
+          mkdir -p dist_firefox
+          unzip -q release-artifacts/mms-calc-firefox.zip -d dist_firefox
+          bunx web-ext sign \
+            --source-dir=dist_firefox \
+            --channel=listed \
+            --upload-source-code=release-artifacts/mms-calc-source.zip \
+            --api-key="$AMO_JWT_ISSUER" \
+            --api-secret="$AMO_JWT_SECRET"
