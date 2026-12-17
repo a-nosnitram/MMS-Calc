@@ -38,6 +38,7 @@ export default function Popup() {
       const [tab] = await tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) return;
       await tabs.sendMessage(tab.id, { action: "TOGGLE_STA_CALCULATOR" });
+      window.close();
     } catch (error) {
       console.error(error);
     }

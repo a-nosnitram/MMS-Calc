@@ -8,7 +8,10 @@ import {
   TableCell,
   TableRow,
 } from "@src/components/ui/table";
-import { scrapeModuleAssessmentPatternsBatch } from "@src/scripts/assessment_patterns_client";
+import {
+  getCachedAssessmentPatterns,
+  scrapeModuleAssessmentPatternsBatch,
+} from "@src/scripts/assessment_patterns_client";
 import type { CourseworkItem } from "@src/scripts/scrape_cw_grades";
 import { getModulePatternKey } from "@src/scripts/scrape_percentages";
 import {
@@ -188,14 +191,19 @@ export function GradesTable() {
     {},
   );
   const nextIdRef = useRef(1);
+  const loadSeqRef = useRef(0);
 
   const loadFromStorageAndPatterns = useCallback(
     async (options?: { forceRefreshPatterns?: boolean }) => {
+      const seq = ++loadSeqRef.current;
       const result = await storage.local.get([
         "courseworkGrades",
         "overallModuleGrades",
         CUSTOM_CW_WEIGHTS_KEY,
       ]);
+      if (seq !== loadSeqRef.current) {
+        return;
+      }
 
       const grades = Array.isArray(result.courseworkGrades)
         ? result.courseworkGrades
@@ -224,37 +232,29 @@ export function GradesTable() {
         return;
       }
 
-      setIsLoading(true);
-      try {
-        const queries = grades
-          .filter((g: any) => {
-            const moduleCode = String(g.module || "???").toUpperCase();
-            const academicYear =
-              typeof g.academicYear === "string" ? g.academicYear : undefined;
-            const semester =
-              typeof g.semester === "string" ? g.semester : undefined;
-            const key = getModulePatternKey(moduleCode, academicYear, semester);
-            return !customWeights[key]?.locked;
-          })
-          .map((g: any) => ({
-            moduleCode: String(g.module || "???").toUpperCase(),
-            academicYear:
-              typeof g.academicYear === "string" ? g.academicYear : undefined,
-            semester: typeof g.semester === "string" ? g.semester : undefined,
-          }));
-
-        let patternsMap: Record<string, [number, number]> = {};
-        if (queries.length > 0) {
-          try {
-            patternsMap = await scrapeModuleAssessmentPatternsBatch(queries, {
-              forceRefresh: options?.forceRefreshPatterns,
-            });
-          } catch (err) {
-            console.warn("Failed to fetch assessment patterns:", err);
+      const queries = grades
+        .map((g: any) => ({
+          moduleCode: String(g.module || "???").toUpperCase(),
+          academicYear:
+            typeof g.academicYear === "string" ? g.academicYear : undefined,
+          semester: typeof g.semester === "string" ? g.semester : undefined,
+        }))
+        .filter((q) => {
+          if (!q.moduleCode || q.moduleCode === "???") {
+            return false;
           }
-        }
+          const key = getModulePatternKey(
+            q.moduleCode,
+            q.academicYear,
+            q.semester,
+          );
+          return !customWeights[key]?.locked;
+        });
 
-        const builtRows: GradeRow[] = grades.map((g: any) => {
+      const buildRows = (
+        patternsMap: Record<string, [number, number]>,
+      ): GradeRow[] =>
+        grades.map((g: any) => {
           const moduleCode = String(g.module || "???").toUpperCase();
           const academicYear =
             typeof g.academicYear === "string" ? g.academicYear : undefined;
@@ -317,9 +317,70 @@ export function GradesTable() {
           };
         });
 
-        setRows(builtRows);
+      if (!options?.forceRefreshPatterns) {
+        const { resolved: cachedPatterns, missing } =
+          await getCachedAssessmentPatterns(queries);
+        if (seq !== loadSeqRef.current) {
+          return;
+        }
+
+        setRows(buildRows(cachedPatterns));
+        if (missing.length === 0) {
+          return;
+        }
+
+        setIsLoading(true);
+        try {
+          const fetched = await scrapeModuleAssessmentPatternsBatch(missing);
+          if (seq !== loadSeqRef.current) {
+            return;
+          }
+          if (Object.keys(fetched).length > 0) {
+            setRows((current) =>
+              current.map((row) => {
+                if (row.cwPercentLocked) {
+                  return row;
+                }
+                const key = getModulePatternKey(
+                  row.module,
+                  row.academicYear,
+                  row.semester,
+                );
+                const found = fetched[key];
+                return found ? { ...row, cwPercent: String(found[1]) } : row;
+              }),
+            );
+          }
+        } catch (err) {
+          console.warn("Failed to fetch assessment patterns:", err);
+        } finally {
+          if (seq === loadSeqRef.current) {
+            setIsLoading(false);
+          }
+        }
+        return;
+      }
+
+      setIsLoading(true);
+      try {
+        let patternsMap: Record<string, [number, number]> = {};
+        if (queries.length > 0) {
+          try {
+            patternsMap = await scrapeModuleAssessmentPatternsBatch(queries, {
+              forceRefresh: true,
+            });
+          } catch (err) {
+            console.warn("Failed to fetch assessment patterns:", err);
+          }
+        }
+        if (seq !== loadSeqRef.current) {
+          return;
+        }
+        setRows(buildRows(patternsMap));
       } finally {
-        setIsLoading(false);
+        if (seq === loadSeqRef.current) {
+          setIsLoading(false);
+        }
       }
     },
     [cwMode],
@@ -988,16 +1049,26 @@ export function GradesTable() {
           )}
         </div>
 
-        <Button
-          type="button"
-          variant="default"
-          onClick={handleRefreshPatterns}
-          disabled={isLoading}
-          className="h-10 gap-2 px-4 text-sm font-medium bg-black text-white hover:bg-black/85 cursor-pointer"
-        >
-          <RotateCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} />
-          {isLoading ? "Loading CW %..." : "Refresh CW %"}
-        </Button>
+        <span className="relative inline-flex group/refresh">
+          <Button
+            type="button"
+            variant="default"
+            onClick={handleRefreshPatterns}
+            disabled={isLoading}
+            aria-describedby="refresh-cw-tooltip"
+            className="h-10 gap-2 px-4 text-sm font-medium bg-black text-white hover:bg-black/85 cursor-pointer"
+          >
+            <RotateCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} />
+            {isLoading ? "Loading CW %..." : "Refresh CW %"}
+          </Button>
+          <span
+            id="refresh-cw-tooltip"
+            role="tooltip"
+            className="pointer-events-none absolute bottom-full right-0 mb-2 w-60 rounded-lg border border-black/12 bg-white/95 px-2.5 py-1.5 text-[12px] font-normal leading-snug text-foreground shadow-md opacity-0 transition-opacity group-hover/refresh:opacity-100 group-focus-within/refresh:opacity-100 z-20"
+          >
+            Pulls current CW/exam weights from the module catalogue.
+          </span>
+        </span>
       </div>
     </div>
   );
